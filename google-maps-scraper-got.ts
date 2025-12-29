@@ -46,12 +46,12 @@ interface SearchResponse {
 }
 
 class GoogleMapsScraperAPI {
-  private client: Got;
   private proxyConfig: ProxyConfig;
   private lastRequestTime: number = 0;
   private minDelayBetweenRequests: number;
   private requestCount: number = 0;
   private cookieJar: Map<string, string> = new Map();
+  private userAgents: string[];
 
   constructor(proxyConfig?: ProxyConfig) {
     // Use provided config or fall back to environment variables
@@ -65,25 +65,35 @@ class GoogleMapsScraperAPI {
     // Configure delay from environment or use default (5 seconds for better reliability)
     this.minDelayBetweenRequests = parseInt(process.env.MIN_DELAY_BETWEEN_REQUESTS || '5000');
 
-    // Create proxy agent for got
-    const proxyUrl = `http://${this.proxyConfig.username}:${this.proxyConfig.password}@${this.proxyConfig.host}:${this.proxyConfig.port}`;
-    const proxyAgent = new HttpsProxyAgent({
-      proxy: proxyUrl,
-    });
-
-    // Random user agents to rotate
-    const userAgents = [
+    // User agents pool for rotation
+    this.userAgents = [
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0',
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Safari/605.1.15',
     ];
+  }
 
-    const randomUserAgent = userAgents[Math.floor(Math.random() * userAgents.length)];
+  /**
+   * Create a new Got client with fresh proxy agent for IP rotation
+   * Creating a new agent forces rotating proxy services to assign a new IP
+   */
+  private createClient(): Got {
+    // For rotating proxies: creating a new agent/connection triggers IP rotation
+    // No session key needed - the proxy service rotates IPs automatically per new connection
+    const proxyUrl = `http://${this.proxyConfig.username}:${this.proxyConfig.password}@${this.proxyConfig.host}:${this.proxyConfig.port}`;
 
-    // Create got instance with default options
-    this.client = got.extend({
+    const proxyAgent = new HttpsProxyAgent({
+      proxy: proxyUrl,
+    });
+
+    // Rotate user agent for each request
+    const randomUserAgent = this.userAgents[Math.floor(Math.random() * this.userAgents.length)];
+
+    console.log(`🔄 Creating new proxy connection (triggers IP rotation)...`);
+
+    return got.extend({
       agent: {
         https: proxyAgent,
       },
@@ -103,9 +113,9 @@ class GoogleMapsScraperAPI {
         request: parseInt(process.env.REQUEST_TIMEOUT || '30000'),
       },
       retry: {
-        limit: 2, // Reduced from 3 to avoid hammering Google
+        limit: 2,
         methods: ['GET'],
-        statusCodes: [408, 413, 500, 502, 503, 504], // Removed 429 - don't retry rate limits
+        statusCodes: [408, 413, 500, 502, 503, 504],
         errorCodes: [
           'ETIMEDOUT',
           'ECONNRESET',
@@ -122,7 +132,6 @@ class GoogleMapsScraperAPI {
           async (error, retryCount) => {
             console.log(`⚠️  Request failed: ${error.message}`);
             console.log(`⏳ Waiting 5s before retry ${retryCount}/2...`);
-            // Wait 5 seconds before retry
             await new Promise(resolve => setTimeout(resolve, 5000));
           }
         ]
@@ -171,12 +180,15 @@ class GoogleMapsScraperAPI {
 
       console.log(`Fetching: ${url}`);
 
+      // Create new client with fresh IP for each request
+      const client = this.createClient();
+
       // Build cookies from jar
       const cookieHeader = Array.from(this.cookieJar.entries())
         .map(([key, value]) => `${key}=${value}`)
         .join('; ');
 
-      const response = await this.client.get(url, {
+      const response = await client.get(url, {
         responseType: 'text',
         headers: cookieHeader ? {
           'Cookie': cookieHeader,

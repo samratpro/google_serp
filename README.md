@@ -157,26 +157,62 @@ Pull requests are welcome! For major changes, please open an issue first to disc
 
 ## Why Can't This Match Serper.dev's Reliability?
 
-**Important Understanding**: Serper.dev works smoothly because they use a completely different approach:
+**Important Understanding**: Even with rotating residential proxies, you're still getting blocked. Here's why:
 
-1. **Official API Access or Advanced Infrastructure**: They likely have agreements with Google or use enterprise-level scraping infrastructure with hundreds of rotating residential IPs
-2. **Browser Automation**: They may use headless browsers (Puppeteer/Playwright) which are harder to detect than direct HTTP requests
-3. **Session Management**: Sophisticated cookie/session handling across distributed systems
-4. **IP Rotation**: Automatic IP rotation across large proxy pools
-5. **Rate Limit Distribution**: Requests distributed across many IP addresses simultaneously
+### The Real Problem
 
-**This scraper** uses direct HTTP requests with a single proxy, which Google can easily detect and rate limit. Even with all our improvements (exponential backoff, cookie management, user-agent rotation), you'll still hit rate limits because:
+1. **Proxy Pool Contamination**: Your rotating proxy service (DataImpulse) assigns IPs from a pool. Many of these IPs are **already flagged by Google** from other users' scraping activity
+2. **Limited IP Pool**: Rotating proxies don't guarantee "clean" IPs - you might get an IP that was just used by someone else to scrape Google
+3. **Detection Beyond IP**: Google detects bots through multiple signals:
+   - TLS fingerprinting (HTTP client signatures)
+   - Request timing patterns
+   - Missing browser-specific headers
+   - Lack of JavaScript execution
+   - HTTP/2 connection behavior
 
-- Google's anti-bot systems detect patterns in request timing, headers, and behavior
-- A single proxy IP gets flagged quickly
-- Direct HTTP scraping lacks the complexity of real browser interactions
+### Why Serper.dev Works Smoothly
 
-**Recommendations for Better Reliability**:
-1. Use Serper.dev's official API for production use
-2. If you must scrape: Use browser automation (Puppeteer) with residential proxy rotation
-3. Keep delays at 8-15 seconds between requests
-4. Limit to 5-10 requests per session before changing IP
-5. Accept that some requests will fail and implement graceful error handling
+1. **Official API Access**: They likely have agreements with Google or use Google's official Places API
+2. **Massive Clean IP Pool**: Enterprise-level infrastructure with hundreds of residential IPs that aren't flagged
+3. **Browser Automation**: Headless browsers (Puppeteer/Playwright) with full JavaScript execution
+4. **Distributed Architecture**: Requests spread across many servers and IPs simultaneously
+5. **Request Fingerprinting**: Perfect browser fingerprints that match real users
+
+### What This Scraper Does
+
+✅ **Implemented**:
+- IP rotation (new proxy connection per request)
+- User-agent rotation (5 different browsers)
+- Cookie management (session persistence)
+- Exponential backoff (delays increase over time)
+- Referer headers (mimics real browsing)
+
+❌ **Still Detectable**:
+- Direct HTTP requests (not real browser)
+- No JavaScript execution
+- HTTP/1.1 client fingerprint
+- Predictable timing even with jitter
+- No browser-level TLS fingerprinting
+
+### Recommendations for Production Use
+
+**Option 1: Use Official APIs** (Best)
+- Serper.dev API ($5/1000 requests)
+- Google Places API (official)
+- SerpAPI, ScraperAPI, etc.
+
+**Option 2: Advanced Scraping** (Complex)
+- Puppeteer/Playwright with stealth plugins
+- Residential proxy rotation (clean IPs only)
+- Distributed scraping across multiple servers
+- CAPTCHA solving service integration
+
+**Option 3: Accept Limitations** (Current approach)
+- Use this scraper for small-scale testing
+- Expect 30-50% success rate even with rotating proxies
+- Keep delays at 10-15 seconds minimum
+- Run 3-5 requests max per session
+- Wait 10+ minutes between batches
 
 ## Disclaimer
 
