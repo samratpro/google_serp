@@ -16,6 +16,9 @@ A Serper.dev-like API for scraping Google Maps places data using Got HTTP client
 - 📝 **Detailed error messages** with helpful suggestions
 - ⚡ **Parallel processing** - Run multiple searches concurrently with IP rotation
 - 🔀 **True IP rotation** - Fresh proxy connection per request
+- 🏭 **Queue & Worker System** - Professional async queue with configurable worker pool
+- 🔄 **Automatic retries** - Failed requests automatically re-queued (max 2 retries)
+- 📊 **Worker statistics** - Track performance per worker with detailed metrics
 
 ## Installation
 
@@ -80,6 +83,23 @@ const queries = [
 // Run 3 requests in parallel at a time
 const results = await scraper.batchSearchPlaces(queries, 3);
 console.log(`Success rate: ${results.length}/${queries.length}`);
+```
+
+**Queue & Worker system (recommended for large batches):**
+```typescript
+import { RequestQueue } from './google-maps-scraper-got';
+
+// Create queue with 3 workers
+const queue = new RequestQueue(scraper, 3);
+
+// Add tasks to queue
+queue.addToQueue('restaurants', 'New York');
+queue.addToQueue('cafes', 'London');
+queue.addToQueue('hotels', 'Paris');
+
+// Process with automatic retries and worker management
+const results = await queue.processQueue();
+console.log(`Completed: ${results.size} requests`);
 ```
 
 ### Development Mode
