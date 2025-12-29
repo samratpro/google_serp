@@ -1,4 +1,5 @@
-import { GoogleMapsScraperAPI, RequestQueue, ProxyConfig } from './google-maps-scraper-got';
+import { GoogleMapsScraperAPI, ProxyConfig } from './google-maps-scraper-got';
+import { RequestQueue } from './queue';
 import * as dotenv from 'dotenv';
 
 // Load environment variables
