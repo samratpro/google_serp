@@ -166,6 +166,50 @@ class GoogleMapsScraperAPI {
   }
 
   /**
+   * Batch search multiple queries in parallel with concurrency limit
+   * @param queries - Array of {query, location} objects
+   * @param concurrency - Number of parallel requests (default: 3)
+   */
+  async batchSearchPlaces(
+    queries: Array<{ query: string; location?: string }>,
+    concurrency: number = 3
+  ): Promise<SearchResponse[]> {
+    const results: SearchResponse[] = [];
+
+    console.log(`\n🚀 Starting batch search with ${queries.length} queries (concurrency: ${concurrency})\n`);
+
+    // Process in chunks of 'concurrency' size
+    for (let i = 0; i < queries.length; i += concurrency) {
+      const chunk = queries.slice(i, i + concurrency);
+
+      console.log(`📦 Processing batch ${Math.floor(i / concurrency) + 1}/${Math.ceil(queries.length / concurrency)} (${chunk.length} requests in parallel)...`);
+
+      // Execute chunk in parallel
+      const chunkPromises = chunk.map(({ query, location }) =>
+        this.searchPlaces(query, location).catch(error => {
+          console.error(`❌ Failed: ${query} ${location || ''} - ${error.message}`);
+          return null; // Return null for failed requests
+        })
+      );
+
+      const chunkResults = await Promise.all(chunkPromises);
+
+      // Filter out nulls and add successful results
+      results.push(...chunkResults.filter((r): r is SearchResponse => r !== null));
+
+      // Add delay between batches (except for last batch)
+      if (i + concurrency < queries.length) {
+        const batchDelay = 3000; // 3 seconds between batches
+        console.log(`⏸️  Waiting ${batchDelay / 1000}s before next batch...\n`);
+        await new Promise(resolve => setTimeout(resolve, batchDelay));
+      }
+    }
+
+    console.log(`\n✅ Batch complete: ${results.length}/${queries.length} successful\n`);
+    return results;
+  }
+
+  /**
    * Search for places on Google Maps
    * @param query - Search query (e.g., "restaurants in New York")
    * @param location - Optional location parameter

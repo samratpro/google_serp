@@ -4,8 +4,11 @@ import * as dotenv from 'dotenv';
 // Load environment variables
 dotenv.config();
 
-const testScraper = async (query: string, location: string): Promise<void> => {
-  // Load proxy config from environment variables
+// Run test with parallel processing
+(async () => {
+  console.log('Starting Google Maps Scraper test with parallel processing...\n');
+
+  // Load proxy config
   const proxyConfig: ProxyConfig = {
     host: process.env.PROXY_HOST || 'gw.dataimpulse.com',
     port: parseInt(process.env.PROXY_PORT || '823'),
@@ -15,62 +18,37 @@ const testScraper = async (query: string, location: string): Promise<void> => {
 
   const scraper = new GoogleMapsScraperAPI(proxyConfig);
 
-  console.log('🔍 Testing Google Maps Scraper (Got Edition)\n');
+  // Define queries to search
+  const queries = [
+    { query: 'restaurants', location: 'New York' },
+    { query: 'restaurants', location: 'Dhaka' },
+    { query: 'restaurants', location: 'Khulna' },
+    { query: 'restaurants', location: 'Rajshahi' },
+    { query: 'restaurants', location: 'Barishal' },
+    { query: 'restaurants', location: 'Sylhet' },
+  ];
+
+  // Run batch search with 3 parallel requests at a time
+  const results = await scraper.batchSearchPlaces(queries, 3);
+
+  // Display summary
   console.log('='.repeat(60));
+  console.log('📊 RESULTS SUMMARY');
+  console.log('='.repeat(60));
+  console.log(`Total queries: ${queries.length}`);
+  console.log(`Successful: ${results.length}`);
+  console.log(`Failed: ${queries.length - results.length}`);
+  console.log(`Success rate: ${((results.length / queries.length) * 100).toFixed(1)}%`);
 
-  try {
-    console.log(`\n📍 Searching for "${query}" in "${location}"...\n`);
-    const results = await scraper.searchPlaces(query, location);
-    
-    console.log(`✅ Found ${results.places.length} places`);
-    
-    if (results.places.length === 0) {
-      console.log('\n⚠️  No results found. Try a different query or location.');
-      return;
+  results.forEach((result, index) => {
+    console.log(`\n${index + 1}. ${result.searchParameters.q}`);
+    console.log(`   Places found: ${result.places.length}`);
+    if (result.places.length > 0) {
+      console.log(`   Top result: ${result.places[0].title}`);
     }
+  });
 
-    console.log('\nTop 3 results:');
-    results.places.slice(0, 3).forEach((place, index) => {
-      console.log(`\n${index + 1}. ${place.title}`);
-      console.log(`   📍 Address: ${place.address || 'N/A'}`);
-      console.log(`   ⭐ Rating: ${place.rating || 'N/A'} (${place.reviews || 0} reviews)`);
-      console.log(`   🏷️  Category: ${place.category || 'N/A'}`);
-      console.log(`   📞 Phone: ${place.phone || 'N/A'}`);
-      console.log(`   🌐 Website: ${place.website || 'N/A'}`);
-      if (place.coordinates) {
-        console.log(`   🗺️  Coordinates: ${place.coordinates.lat}, ${place.coordinates.lng}`);
-      }
-    });
-
-    console.log('\n' + '='.repeat(60));
-    console.log('\n📊 Full API Response:\n');
-    console.log(JSON.stringify(results, null, 2));
-    console.log('\n' + '='.repeat(60));
-    console.log('✅ Test completed successfully!');
-    console.log('='.repeat(60) + '\n');
-
-  } catch (error) {
-    console.error('\n❌ Error during testing:', error);
-    if (error instanceof Error) {
-      console.error('Error message:', error.message);
-      console.error('Stack trace:', error.stack);
-    }
-  }
-};
-
-// Run test
-(async () => {
-  console.log('Starting Google Maps Scraper test...\n');
-
-  // Test with fewer queries to avoid rate limiting
-  // Uncomment more queries as needed, but be aware of rate limits
-  await testScraper('restaurants', 'New York');
-  await testScraper('restaurants', 'Dhaka');
-  await testScraper('restaurants', 'Khulna');
-  // await testScraper('restaurants', 'Rajshahi');
-  // await testScraper('restaurants', 'Barishal');
-  // await testScraper('restaurants', 'Sylhet');
-
-  console.log('\n✅ Google Maps Scraper test completed.\n');
-  console.log('💡 Tip: If you got rate limited, increase MIN_DELAY_BETWEEN_REQUESTS in .env');
+  console.log('\n' + '='.repeat(60));
+  console.log('✅ Google Maps Scraper test completed.\n');
+  console.log('💡 Tip: Adjust concurrency in .env or code for better results');
 })();
