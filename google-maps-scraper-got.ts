@@ -50,6 +50,8 @@ class GoogleMapsScraperAPI {
   private proxyConfig: ProxyConfig;
   private lastRequestTime: number = 0;
   private minDelayBetweenRequests: number;
+  private requestCount: number = 0;
+  private cookieJar: Map<string, string> = new Map();
 
   constructor(proxyConfig?: ProxyConfig) {
     // Use provided config or fall back to environment variables
@@ -60,8 +62,8 @@ class GoogleMapsScraperAPI {
       password: process.env.PROXY_PASSWORD || '',
     };
 
-    // Configure delay from environment or use default (3 seconds)
-    this.minDelayBetweenRequests = parseInt(process.env.MIN_DELAY_BETWEEN_REQUESTS || '3000');
+    // Configure delay from environment or use default (5 seconds for better reliability)
+    this.minDelayBetweenRequests = parseInt(process.env.MIN_DELAY_BETWEEN_REQUESTS || '5000');
 
     // Create proxy agent for got
     const proxyUrl = `http://${this.proxyConfig.username}:${this.proxyConfig.password}@${this.proxyConfig.host}:${this.proxyConfig.port}`;
@@ -129,23 +131,29 @@ class GoogleMapsScraperAPI {
   }
 
   /**
-   * Add random delay to avoid rate limiting
+   * Add random delay to avoid rate limiting with exponential backoff
    */
   private async addDelay(): Promise<void> {
     const now = Date.now();
     const timeSinceLastRequest = now - this.lastRequestTime;
 
-    if (timeSinceLastRequest < this.minDelayBetweenRequests) {
-      const delayNeeded = this.minDelayBetweenRequests - timeSinceLastRequest;
-      // Add random jitter (0-2 seconds) to make requests less predictable
-      const randomJitter = Math.random() * 2000;
+    // Exponential backoff: increase delay after every 3 requests
+    const batchNumber = Math.floor(this.requestCount / 3);
+    const exponentialMultiplier = Math.min(1 + (batchNumber * 0.5), 3); // Max 3x delay
+    const adjustedMinDelay = this.minDelayBetweenRequests * exponentialMultiplier;
+
+    if (timeSinceLastRequest < adjustedMinDelay) {
+      const delayNeeded = adjustedMinDelay - timeSinceLastRequest;
+      // Add random jitter (1-4 seconds) to make requests less predictable
+      const randomJitter = 1000 + (Math.random() * 3000);
       const totalDelay = delayNeeded + randomJitter;
 
-      console.log(`⏳ Waiting ${Math.round(totalDelay / 1000)}s before next request...`);
+      console.log(`⏳ Waiting ${Math.round(totalDelay / 1000)}s before next request (batch ${batchNumber + 1}, multiplier: ${exponentialMultiplier.toFixed(1)}x)...`);
       await new Promise(resolve => setTimeout(resolve, totalDelay));
     }
 
     this.lastRequestTime = Date.now();
+    this.requestCount++;
   }
 
   /**
@@ -163,9 +171,32 @@ class GoogleMapsScraperAPI {
 
       console.log(`Fetching: ${url}`);
 
+      // Build cookies from jar
+      const cookieHeader = Array.from(this.cookieJar.entries())
+        .map(([key, value]) => `${key}=${value}`)
+        .join('; ');
+
       const response = await this.client.get(url, {
         responseType: 'text',
+        headers: cookieHeader ? {
+          'Cookie': cookieHeader,
+          'Referer': this.requestCount > 0 ? 'https://www.google.com/' : undefined,
+        } : {
+          'Referer': this.requestCount > 0 ? 'https://www.google.com/' : undefined,
+        }
       });
+
+      // Store cookies from response
+      const setCookies = response.headers['set-cookie'];
+      if (setCookies) {
+        const cookies = Array.isArray(setCookies) ? setCookies : [setCookies];
+        cookies.forEach(cookie => {
+          const match = cookie.match(/^([^=]+)=([^;]+)/);
+          if (match) {
+            this.cookieJar.set(match[1], match[2]);
+          }
+        });
+      }
 
       const html = response.body;
 

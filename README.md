@@ -137,19 +137,47 @@ MIT
 
 Pull requests are welcome! For major changes, please open an issue first to discuss what you would like to change.
 
-## Rate Limiting
+## Rate Limiting & Anti-Bot Features
 
-**Important**: This scraper includes automatic rate limiting to avoid getting blocked by Google.
+**Important**: This scraper includes advanced anti-detection features:
 
-- Default delay: 3 seconds between requests + random jitter
+- **Exponential Backoff**: Delays increase automatically after every 3 requests (1x → 1.5x → 2x → 2.5x → 3x max)
+- **Cookie Management**: Maintains session cookies like a real browser
+- **User-Agent Rotation**: Randomly selects from 5 different browser user agents
+- **Referer Headers**: Adds proper referer headers after the first request
+- **Random Jitter**: Adds 1-4 seconds of random delay to make timing unpredictable
+- Default base delay: 8 seconds (increases with exponential backoff)
 - Configurable via `MIN_DELAY_BETWEEN_REQUESTS` in `.env`
-- See [IMPROVEMENTS.md](IMPROVEMENTS.md) for detailed configuration guide
 
 **If you get rate limited (429 errors)**:
-1. Increase `MIN_DELAY_BETWEEN_REQUESTS` to 5000-10000ms
-2. Wait 2-5 minutes before retrying
-3. Consider using residential proxies
+1. Increase `MIN_DELAY_BETWEEN_REQUESTS` to 12000-15000ms (12-15 seconds)
+2. Wait 5-10 minutes before retrying to let Google's rate limit reset
+3. Consider using residential proxies instead of datacenter proxies
+4. Limit batch sizes to 3-5 requests per session
+
+## Why Can't This Match Serper.dev's Reliability?
+
+**Important Understanding**: Serper.dev works smoothly because they use a completely different approach:
+
+1. **Official API Access or Advanced Infrastructure**: They likely have agreements with Google or use enterprise-level scraping infrastructure with hundreds of rotating residential IPs
+2. **Browser Automation**: They may use headless browsers (Puppeteer/Playwright) which are harder to detect than direct HTTP requests
+3. **Session Management**: Sophisticated cookie/session handling across distributed systems
+4. **IP Rotation**: Automatic IP rotation across large proxy pools
+5. **Rate Limit Distribution**: Requests distributed across many IP addresses simultaneously
+
+**This scraper** uses direct HTTP requests with a single proxy, which Google can easily detect and rate limit. Even with all our improvements (exponential backoff, cookie management, user-agent rotation), you'll still hit rate limits because:
+
+- Google's anti-bot systems detect patterns in request timing, headers, and behavior
+- A single proxy IP gets flagged quickly
+- Direct HTTP scraping lacks the complexity of real browser interactions
+
+**Recommendations for Better Reliability**:
+1. Use Serper.dev's official API for production use
+2. If you must scrape: Use browser automation (Puppeteer) with residential proxy rotation
+3. Keep delays at 8-15 seconds between requests
+4. Limit to 5-10 requests per session before changing IP
+5. Accept that some requests will fail and implement graceful error handling
 
 ## Disclaimer
 
-This tool is for educational purposes only. Make sure to comply with Google's Terms of Service and use appropriate rate limiting when scraping.
+This tool is for educational purposes only. Make sure to comply with Google's Terms of Service and use appropriate rate limiting when scraping. For production use, consider using official APIs like Serper.dev instead.
