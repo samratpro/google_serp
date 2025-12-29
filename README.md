@@ -9,8 +9,11 @@ A Serper.dev-like API for scraping Google Maps places data using Got HTTP client
 - 🎯 Extracts place details: name, address, rating, reviews, website, phone, coordinates
 - 🌐 RESTful API server with Express
 - 📊 Structured JSON responses
-- ♻️ Automatic retries on failure
+- ⏱️ **Smart rate limiting** with automatic delays
+- 🔄 **User-agent rotation** for better reliability
+- ♻️ Automatic retries with exponential backoff
 - 🛡️ CORS enabled
+- 📝 **Detailed error messages** with helpful suggestions
 
 ## Installation
 
@@ -133,6 +136,19 @@ MIT
 ## Contributing
 
 Pull requests are welcome! For major changes, please open an issue first to discuss what you would like to change.
+
+## Rate Limiting
+
+**Important**: This scraper includes automatic rate limiting to avoid getting blocked by Google.
+
+- Default delay: 3 seconds between requests + random jitter
+- Configurable via `MIN_DELAY_BETWEEN_REQUESTS` in `.env`
+- See [IMPROVEMENTS.md](IMPROVEMENTS.md) for detailed configuration guide
+
+**If you get rate limited (429 errors)**:
+1. Increase `MIN_DELAY_BETWEEN_REQUESTS` to 5000-10000ms
+2. Wait 2-5 minutes before retrying
+3. Consider using residential proxies
 
 ## Disclaimer
 

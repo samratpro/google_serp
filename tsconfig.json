@@ -18,9 +18,6 @@
     "noImplicitAny": false
   },
   "ts-node": {
-    "compilerOptions": {
-      "module": "commonjs"
-    },
     "transpileOnly": true
   },
   "include": ["*.ts"],

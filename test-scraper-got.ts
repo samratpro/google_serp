@@ -61,6 +61,16 @@ const testScraper = async (query: string, location: string): Promise<void> => {
 // Run test
 (async () => {
   console.log('Starting Google Maps Scraper test...\n');
+
+  // Test with fewer queries to avoid rate limiting
+  // Uncomment more queries as needed, but be aware of rate limits
   await testScraper('restaurants', 'New York');
-  console.log('Google Maps Scraper test completed.\n');
+  await testScraper('restaurants', 'Dhaka');
+  await testScraper('restaurants', 'Khulna');
+  await testScraper('restaurants', 'Rajshahi');
+  await testScraper('restaurants', 'Barishal');
+  await testScraper('restaurants', 'Sylhet');
+
+  console.log('\n✅ Google Maps Scraper test completed.\n');
+  console.log('💡 Tip: If you got rate limited, increase MIN_DELAY_BETWEEN_REQUESTS in .env');
 })();

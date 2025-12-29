@@ -1,4 +1,5 @@
-import got, { Got, OptionsOfTextResponseBody } from 'got';
+import got from 'got';
+import type { Got } from 'got';
 import * as cheerio from 'cheerio';
 import { HttpsProxyAgent } from 'hpagent';
 import * as dotenv from 'dotenv';
@@ -47,6 +48,8 @@ interface SearchResponse {
 class GoogleMapsScraperAPI {
   private client: Got;
   private proxyConfig: ProxyConfig;
+  private lastRequestTime: number = 0;
+  private minDelayBetweenRequests: number;
 
   constructor(proxyConfig?: ProxyConfig) {
     // Use provided config or fall back to environment variables
@@ -57,11 +60,25 @@ class GoogleMapsScraperAPI {
       password: process.env.PROXY_PASSWORD || '',
     };
 
+    // Configure delay from environment or use default (3 seconds)
+    this.minDelayBetweenRequests = parseInt(process.env.MIN_DELAY_BETWEEN_REQUESTS || '3000');
+
     // Create proxy agent for got
     const proxyUrl = `http://${this.proxyConfig.username}:${this.proxyConfig.password}@${this.proxyConfig.host}:${this.proxyConfig.port}`;
     const proxyAgent = new HttpsProxyAgent({
       proxy: proxyUrl,
     });
+
+    // Random user agents to rotate
+    const userAgents = [
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Safari/605.1.15',
+    ];
+
+    const randomUserAgent = userAgents[Math.floor(Math.random() * userAgents.length)];
 
     // Create got instance with default options
     this.client = got.extend({
@@ -69,20 +86,24 @@ class GoogleMapsScraperAPI {
         https: proxyAgent,
       },
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': randomUserAgent,
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
         'Accept-Encoding': 'gzip, deflate, br',
         'Connection': 'keep-alive',
         'Upgrade-Insecure-Requests': '1',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Cache-Control': 'max-age=0',
       },
       timeout: {
         request: parseInt(process.env.REQUEST_TIMEOUT || '30000'),
       },
       retry: {
-        limit: 3,
+        limit: 2, // Reduced from 3 to avoid hammering Google
         methods: ['GET'],
-        statusCodes: [408, 413, 429, 500, 502, 503, 504],
+        statusCodes: [408, 413, 500, 502, 503, 504], // Removed 429 - don't retry rate limits
         errorCodes: [
           'ETIMEDOUT',
           'ECONNRESET',
@@ -96,12 +117,35 @@ class GoogleMapsScraperAPI {
       },
       hooks: {
         beforeRetry: [
-          (error, retryCount) => {
-            console.log(`Retrying request (${retryCount}/3): ${error.message}`);
+          async (error, retryCount) => {
+            console.log(`⚠️  Request failed: ${error.message}`);
+            console.log(`⏳ Waiting 5s before retry ${retryCount}/2...`);
+            // Wait 5 seconds before retry
+            await new Promise(resolve => setTimeout(resolve, 5000));
           }
         ]
       }
     });
+  }
+
+  /**
+   * Add random delay to avoid rate limiting
+   */
+  private async addDelay(): Promise<void> {
+    const now = Date.now();
+    const timeSinceLastRequest = now - this.lastRequestTime;
+
+    if (timeSinceLastRequest < this.minDelayBetweenRequests) {
+      const delayNeeded = this.minDelayBetweenRequests - timeSinceLastRequest;
+      // Add random jitter (0-2 seconds) to make requests less predictable
+      const randomJitter = Math.random() * 2000;
+      const totalDelay = delayNeeded + randomJitter;
+
+      console.log(`⏳ Waiting ${Math.round(totalDelay / 1000)}s before next request...`);
+      await new Promise(resolve => setTimeout(resolve, totalDelay));
+    }
+
+    this.lastRequestTime = Date.now();
   }
 
   /**
@@ -111,6 +155,9 @@ class GoogleMapsScraperAPI {
    */
   async searchPlaces(query: string, location?: string): Promise<SearchResponse> {
     try {
+      // Add delay before making request
+      await this.addDelay();
+
       const searchQuery = location ? `${query} ${location}` : query;
       const url = `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}&udm=1`;
 
@@ -121,6 +168,12 @@ class GoogleMapsScraperAPI {
       });
 
       const html = response.body;
+
+      // Check if we got a CAPTCHA or rate limit page
+      if (html.includes('sorry') || html.includes('/sorry/index')) {
+        console.log('⚠️  Google returned a CAPTCHA/rate limit page');
+        throw new Error('Rate limited by Google. Please wait a few minutes before trying again.');
+      }
 
       // Debug: Log response details
       console.log('\n=== DEBUG: Response Details ===');
@@ -149,8 +202,13 @@ class GoogleMapsScraperAPI {
         credits: 1,
       };
     } catch (error) {
+      // Handle 429 specifically
       if (error && typeof error === 'object' && 'message' in error) {
-        throw new Error(`Failed to fetch results: ${(error as Error).message}`);
+        const errorMsg = (error as Error).message;
+        if (errorMsg.includes('429')) {
+          throw new Error(`⚠️ Rate limited by Google. Try:\n  1. Wait 2-5 minutes before retrying\n  2. Reduce request frequency\n  3. Use a different proxy IP`);
+        }
+        throw new Error(`Failed to fetch results: ${errorMsg}`);
       }
       throw error;
     }
